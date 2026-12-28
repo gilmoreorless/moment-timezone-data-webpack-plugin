@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const webpack = require('webpack');
-const { unique, createMatchers, anyMatch, cacheFile, flatMap } = require('./helpers');
+const { unique, createMatchers, anyMatch, cacheError, cacheFile, flatMap } = require('./helpers');
 
 function filterData(tzdata, config) {
   const moment = require('moment-timezone/moment-timezone-utils');
@@ -204,12 +204,19 @@ function MomentTimezoneDataPlugin(options = {}) {
         const tzdata = require('moment-timezone/data/packed/latest.json');
         const file = cacheFile(tzdata, config, cacheDir);
         if (!file.exists) {
+          let contents;
           try {
             const filteredData = filterData(tzdata, config, file);
-            fs.writeFileSync(file.path, JSON.stringify(filteredData, null, 2));
+            contents = JSON.stringify(filteredData, null, 2);
           } catch (err) {
             console.warn(err); // eslint-disable-line no-console
             return; // Don't rewrite the request
+          }
+
+          try {
+            fs.writeFileSync(file.path, contents);
+          } catch (err) {
+            throw cacheError(path.dirname(file.path), err);
           }
         }
         resource.request = file.path;
