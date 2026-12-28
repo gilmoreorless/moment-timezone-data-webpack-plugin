@@ -383,6 +383,44 @@ describe('usage', () => {
   describe('caching', () => {
     const cachedFiles = () => glob.sync(`${cacheDir}/*.json`);
 
+    it('suggests cacheDir when the cache directory cannot be created', async () => {
+      // A file cannot be used as a directory, even when running as root.
+      const { stats } = await buildWebpack({ matchZones: /Etc/, cacheDir: __filename });
+      assert(stats.hasErrors());
+      const message = stats.compilation.errors[0].message;
+      assert(message.includes('MomentTimezoneDataPlugin'));
+      assert(message.includes(__filename));
+      assert(message.includes('cacheDir'));
+    });
+
+    it('reports write failures instead of silently using unfiltered data', () => {
+      const plugin = new MomentTimezoneDataPlugin({ matchZones: /Etc/, cacheDir });
+      const resource = { context: path.resolve('node_modules/moment-timezone') };
+      const writeFileSync = fs.writeFileSync;
+      const cause = new Error('EACCES: permission denied');
+      cause.code = 'EACCES';
+      // Simulate a read-only directory without relying on platform permissions.
+      fs.writeFileSync = (file, ...args) => {
+        if (path.dirname(file) === cacheDir) {
+          throw cause;
+        }
+        return writeFileSync(file, ...args);
+      };
+      try {
+        assert.throws(() => plugin.newResource(resource), error => {
+          assert(error.message.includes('MomentTimezoneDataPlugin'));
+          assert(error.message.includes(cacheDir));
+          assert(error.message.includes('cacheDir'));
+          assert(error.message.includes(cause.message));
+          assert.strictEqual(error.code, cause.code);
+          assert.strictEqual(error.cause, cause);
+          return true;
+        });
+      } finally {
+        fs.writeFileSync = writeFileSync;
+      }
+    });
+
     it('reuses cached data for consecutive calls with the same options', async () => {
       assert(cachedFiles().length === 0);
 
